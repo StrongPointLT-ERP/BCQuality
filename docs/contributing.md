@@ -23,6 +23,10 @@ repository. Use this path for a correction or a new article:
    A contribution intended for everyone does not belong in `custom/`.
 4. Add supporting sources and relevant good/bad samples. For a false positive,
    explain the valid pattern and the mistaken finding the rule should prevent.
+   Register a new pair in its own
+   `evaluation/articles/<domain>/<article-slug>.json` file (`{}` selects it;
+   add neutral deployment `context` only when needed), not a shared selection
+   array. See [evaluation](../evaluation/README.md).
 5. Run the [documented checks](#before-opening-a-pr), then commit and push
    your branch to your fork.
 6. On GitHub, open a pull request with **base repository
@@ -151,6 +155,23 @@ domain must have at least one complete good/bad pair for evaluation. Samples
 are self-contained demonstrations, not copied Base Application source and
 not a deployable or compiled application.
 
+## Community integrations
+
+External runners and integrations can be proposed for listing under
+[Community integrations](README.md#community-integrations) by pull request
+under these rules:
+
+- Listed projects must have an open-source license, be publicly readable, and
+  consume BCQuality's public contracts without modifying BCQuality or implying
+  official endorsement.
+- BCQuality and Microsoft do not audit, test, support, or endorse external
+  integrations; users are responsible for reviewing external runner code and
+  secrets/permissions handling before running them.
+- Maintainers may remove stale, broken, unmaintained, or out-of-scope links at
+  any time.
+- Once more than a few integrations exist, listings will move out of
+  `docs/README.md` to a dedicated page or GitHub Discussions.
+
 ## Before opening a PR
 
 From your BCQuality checkout, use the existing validators. The Python
@@ -163,6 +184,14 @@ If PyYAML is not installed in your development environment, install it with
 python .github\scripts\validate_frontmatter.py --root .
 pwsh .\tools\Test-ReviewFixtures.ps1 -Root .
 pwsh .\tools\Test-ReviewContract.ps1 -Root .
+
+$head = git rev-parse HEAD
+$base = git merge-base origin/main $head
+& .\.github\scripts\Get-ReviewChangedPaths.ps1 -EventName push `
+    -CommitSha $head -BaseSha $base -OutputPath "$env:TEMP\changed-paths.txt"
+pwsh .\tools\Test-ReviewFixtures.ps1 -Root . `
+    -ChangedPathsFile "$env:TEMP\changed-paths.txt"
+pwsh .\tools\Test-ReviewFixtureContexts.ps1 -Root .
 ```
 
 The first command checks schema, sections, naming, sample references, and
@@ -171,6 +200,13 @@ positive/clean sample pair. The third checks the cross-surface findings-report
 contract and its bounded range-normalization cases. None proves a model will
 find every defect. See [evaluation](../evaluation/README.md) for optional
 model-based scoring.
+
+Run changed-path checks after committing your contribution. Plain fixture
+validation alone does not establish that your changed pair is selected.
+Registration-only changes are covered too. CI uses the checked-out two-parent
+PR test merge and its actual first parent; the command above uses your committed
+branch delta. Keep existing selection order and scope wording; wrap long routing
+enumerations one item per source line rather than rewriting unrelated cues.
 
 In the PR description, explain the mistake being prevented, supporting
 evidence, applicable BC versions, and why the chosen domain owns it. For a
@@ -185,9 +221,38 @@ canonical READ, DO, WRITE, or Entry section instead.
 
 Maintainers cut content releases on demand, roughly monthly, using the
 `Release version` workflow on `main`. It tags the selected commit as
-`v{major}.{minor}`. Before running it, merge a PR that sets the `version` in
-both `plugin.json` and `.claude-plugin/marketplace.json` to
-`{major}.{minor}.0`, so hosts show a version that identifies the release.
+`v{major}.{minor}`. **Complete the scope and credit checks below before bumping
+the manifests, and finish the checklist before cutting the tag.** The
+maintainer preparing the release owns this work:
+
+1. Verify live upstream `main`, the latest content tag, and any existing
+   release-preparation PR. Compare shipped skills, routing, knowledge domains,
+   and capabilities with the README and
+   [coverage and limits](using-bcquality.md#coverage-and-limits). Update stale
+   scope claims, distinguish broad-review composition from separately routed
+   leaves, and preserve each leaf's applicability limits. Do not advertise
+   unmerged pilots as shipped capabilities.
+2. Refresh the [contributor snapshot](contributors.md#corrections-and-updates)
+   and README spotlight together from the same exact source revision and date.
+   Reconcile paginated merged PR history and first article introductions under
+   the documented credit rules, including moves, restorations, and reviewed
+   human coauthor exceptions. Verify totals and spotlight ordering; resolve or
+   disclose ambiguous attribution rather than guessing.
+3. Then set `version` in both `plugin.json` and
+   `.claude-plugin/marketplace.json` to `{major}.{minor}.0`, so hosts identify
+   the intended release. Align public version examples without claiming the
+   proposed tag already exists. Use the preparation PR summary as the
+   release-note draft, checked against the final source and previous tag.
+4. Validate the final diff against current `main`: scope/routing claims,
+   contributor arithmetic, matching source/date, relative links, both
+   manifests and the workflow's plugin-version guard. Run applicable native
+   checks and inspect the actual hosted CI results on the final source.
+   Merge the preparation PR only through normal review and branch gates.
+5. After that PR is merged and `main` is ready, run the existing
+   [`Release version` workflow](../.github/workflows/release-version.yml) on
+   `main` with the intended bump. Recheck the computed next tag and manifest
+   versions first. The workflow creates the tag; it does not refresh
+   documentation or contributor counts.
 
 Use a minor bump for normal content updates and a major bump for breaking
 changes. The minor is a monotonic counter: it increments across releases and

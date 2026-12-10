@@ -16,9 +16,33 @@ application-area: [all]
 
 Reviews AL source changes against the `data-modeling` knowledge domain in BCQuality and emits a findings report. This is a leaf action skill: it invokes no sub-skills. It is one of the skills composed by `al-code-review`.
 
-An orchestrator invokes this skill with a `pr-diff`, `file-path`, or `folder-path`. Data-modeling findings are narrow by design — they apply when the review scope contains setup or master tables, their card pages, primary keys, number-series assignment, block enforcement, audit fields, document print/email/Post-and-Send actions, `Navigate` page subscribers, Report Selection registration or dispatch, price-calculation/price-source extensibility, code that reads or writes sales/purchase/service line price and amount fields, `TransferFields`-based posting-cascade field mirroring, `TableRelation` field-length design, barcode/report-layout font-provider usage, dimension wiring, journal-based posting-routine structure, Item Ledger Entry document-number lookups after a combined sales post, code that reads a `Blob` field's stream, or code that inserts or deletes master/reference records.
+An orchestrator invokes this skill with a `pr-diff`, `file-path`, or `folder-path`.
+Data-modeling findings are narrow by design — they apply when the review scope contains
+setup or master tables,
+their card pages,
+primary keys,
+number-series assignment,
+block enforcement,
+audit fields,
+document print/email/Post-and-Send actions,
+`Navigate` page subscribers,
+Report Selection registration or dispatch,
+price-calculation/price-source extensibility,
+code that reads or writes sales/purchase/service line price and amount fields,
+`TransferFields`-based posting-cascade field mirroring,
+`TableRelation` field-length design,
+barcode/report-layout font-provider usage,
+dimension wiring,
+journal-based posting-routine structure,
+Item Ledger Entry document-number lookups after a combined sales post,
+code that reads a `Blob` field's stream,
+or code that inserts or deletes master/reference records.
 
-It also applies when a business-facing field or consumer derives unresolved-work or completion status from the existence or absence of queue, log, staging, or buffer records, or a changed cleanup path deletes records used by such a consumer. This includes consumer-only changes without schema edits. The skill returns `not-applicable` when none of those apply.
+It also applies when a business-facing field or consumer derives unresolved-work or completion status from the existence or absence of queue, log, staging, or buffer records,
+when a changed cleanup path deletes records used by such a consumer,
+or when custom code cleans up sales header document attachments.
+This includes consumer-only changes without schema edits.
+The skill returns `not-applicable` when none of those apply.
 
 ## Source
 
@@ -48,6 +72,7 @@ A file enters the candidate worklist when its `keywords` intersect the extracted
 The following targeted checks cover every current `data-modeling` article. Treat each as a candidate-selection cue: when the signal appears in changed code, add the named article to the worklist and evaluate it in Action.
 
 - A business-facing field or consumer derives unresolved-work or completion status from the existence or absence of queue, log, staging, or buffer records (for example, an `exist` FlowField or `IsEmpty` read), or a changed cleanup path deletes records used by such a consumer — `business-state-must-have-a-domain-owner`.
+- Custom code deletes `Document Attachment` records for one `Sales Header`, or calls attachment management for that cleanup — `scope-sales-header-attachment-cleanup-by-document-type`. Do not infer a defect from an intentionally cross-type operation or a cleanup already constrained to the owner's document type.
 - A `* Setup` table or its page changes singleton structure, uses a nonblank or generated key, permits insert/delete, uses a List page, or does not ensure the blank-keyed row exists — `setup-table-is-a-singleton`.
 - A new field is typed `Media`, `MediaSet`, or `BLOB` and the field's caption/name suggests a picture or image — `pictures-must-use-media-not-blob`.
 - Code outside a test codeunit or a demo-data generator calls `WorkDate(NewDate)` (the assignment form, not a bare `WorkDate()` read) as part of logic whose purpose is unrelated to the work date itself — `code-must-not-change-workdate`. A test deliberately setting a date context, or a demo-data routine that saves, sets, and restores the work date to backdate the data it creates, is not this anti-pattern.
@@ -80,6 +105,8 @@ The following targeted checks cover every current `data-modeling` article. Treat
 - An existing, already-published table's `keys` block adds, removes, or reorders a field in its primary key or any `Clustered = true` key — `do-not-change-primary-key`. A new table defining its own key for the first time is not this anti-pattern; requires repository/publication context to know the table has already shipped.
 - Code reads a setup/configuration-table field inside a branch that has already decided the value is required, and blank/zero is handled with a fallback to a default rather than `TestField`/an equivalent guard — `testfield-required-setup-field`. A read that is genuinely optional in that branch, or one already guarded by `TestField`, is not this anti-pattern.
 - A record is read from the database (`Get`, `Find*`, `Next`) and `CreateInStream` is then called on one of its `Blob` fields with no `CalcFields` or prior `SetAutoCalcFields` on that field — `calcfields-blob-before-reading-its-stream`. Do not match a BLOB just written through `CreateOutStream` on the same variable, a temporary record filled in the same session, or `Media`/`MediaSet` fields.
+- `Doc. Attachment List Factbox` or `Document Attachment Details` is used for a custom table with no `OnAfterTableHasNumberFieldPrimaryKey` / `OnAfterGetRefTable` subscriber, `DeleteAttachedDocuments`, `MoveAttachmentsWithinSameRecordType`, `CopyAttachments` or `CopyAttachmentsForPostedDocs` is called for a table those events do not map, or a custom BLOB or Media attachment table is added — `enable-document-attachments-on-custom-tables`.
+- A setup or master table meant for configuration-package loading derives a value from a non-key field in an otherwise successful key-only `OnInsert`, or a field `OnValidate` overwrites a lower-numbered field or calls `Confirm` / `RunModal` — `config-packages-insert-key-fields-first-then-validate-by-field-order`. A non-key `TestField` alone is not evidence that import fails when delayed retry can supply the value.
 
 Once the candidate worklist is known, resolve layer-precedence conflicts per READ. Drop lower-precedence files whose normative guidance (`## Best Practice` or `## Anti Pattern`) directly contradicts a higher-precedence candidate, and record each dropped file in `suppressed` with `reason: "layer-precedence"`. Files that would have been candidates but are hidden because their layer is disabled in consumer configuration are recorded with `reason: "configuration"`. Files that never became candidates are NOT recorded in `suppressed`.
 
@@ -109,7 +136,22 @@ Outcome selection:
 
 - `completed` — the skill evaluated every worklist item.
 - `no-knowledge` — no applicable data-modeling knowledge survived filtering.
-- `not-applicable` — the diff touches no setup/master table, page, key, numbering, block-check, or audit-field surface, and no document print/email/Post-and-Send action, `Navigate` subscriber, Report Selection registration/dispatch, price-calculation/price-source extensibility point, sales/purchase/service line price or amount read/write, posting-cascade `TransferFields` mirroring, `TableRelation` field length, barcode/report-font-provider usage, dimension wiring, posting-routine structure, Item-Ledger-Entry-document-number surface, `Blob` stream read, master/reference-record insert/delete call, or the technical-record existence/cleanup dependency described in the opening scope (including consumer-only changes).
+- `not-applicable` — the diff touches no setup/master table, page, key, numbering, block-check, or audit-field surface,
+  and no document print/email/Post-and-Send action,
+  `Navigate` subscriber,
+  Report Selection registration/dispatch,
+  price-calculation/price-source extensibility point,
+  sales/purchase/service line price or amount read/write,
+  posting-cascade `TransferFields` mirroring,
+  `TableRelation` field length,
+  barcode/report-font-provider usage,
+  dimension wiring,
+  posting-routine structure,
+  Item-Ledger-Entry-document-number surface,
+  `Blob` stream read,
+  master/reference-record insert/delete call,
+  sales-header attachment cleanup,
+  or the technical-record existence/cleanup dependency described in the opening scope (including consumer-only changes).
 - `partial` — a budget was hit before the worklist was exhausted.
 - `failed` — an unrecoverable error occurred.
 
